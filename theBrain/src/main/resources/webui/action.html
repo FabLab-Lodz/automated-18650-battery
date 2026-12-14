@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TheBrain - actions</title>
+</head>
+<body>
+<p><a href="/gcode">/gcode</a> | <b>/action</b> | <a href="/scripts">/scripts</a></p>
+
+<div id="actions"></div>
+
+<p><button onclick="document.getElementById('log').textContent = ''">clear log</button></p>
+<pre id="log"></pre>
+
+<script>
+// m = method, p = path, path = inputs for {placeholders} in the path,
+// body = inputs for the JSON body ("name:int" sends a number; empty sends null)
+const actions = [
+  { m: 'GET',    p: '/api/grid' },
+  { m: 'GET',    p: '/api/pickups' },
+  { m: 'GET',    p: '/api/status' },
+  { m: 'POST',   p: '/api/placements',              body: ['color', 'col:int', 'row:int'] },
+  { m: 'POST',   p: '/api/scripts/change-position', body: ['fromCol:int', 'fromRow:int', 'toCol:int', 'toRow:int'] },
+  { m: 'POST',   p: '/api/scripts/return-to-color', body: ['col:int', 'row:int', 'color'] },
+  { m: 'GET',    p: '/api/jobs' },
+  { m: 'GET',    p: '/api/jobs/{id}',               path: ['id'] },
+  { m: 'DELETE', p: '/api/jobs/{id}',               path: ['id'] },
+  { m: 'PUT',    p: '/api/grid/cells/{col}/{row}',  path: ['col', 'row'], body: ['color'] },
+  { m: 'DELETE', p: '/api/grid' },
+  { m: 'POST',   p: '/api/head/release' },
+  { m: 'POST',   p: '/api/head/move-to-cell',       body: ['col:int', 'row:int'] },
+  { m: 'POST',   p: '/api/head/move-to-pickup',     body: ['color'] },
+  { m: 'POST',   p: '/api/head/down' },
+  { m: 'POST',   p: '/api/head/up' },
+  { m: 'POST',   p: '/api/head/grip/on' },
+  { m: 'POST',   p: '/api/head/grip/off' }
+];
+
+const logEl = document.getElementById('log');
+const log = s => { logEl.textContent += s + '\n'; };
+const idInputs = [];
+
+function field(name) {
+  const input = document.createElement('input');
+  input.placeholder = name; input.size = 8;
+  return input;
+}
+
+async function call(a, pathIn, bodyIn) {
+  let url = a.p;
+  for (const n in pathIn) {
+    const v = pathIn[n].value.trim();
+    if (!v) { log('! fill in ' + n); return; }
+    url = url.replace('{' + n + '}', encodeURIComponent(v));
+  }
+  const opts = { method: a.m };
+  let shown = a.m + ' ' + url;
+  if (a.body) {
+    const body = {};
+    for (const f in bodyIn) {
+      const [n, type] = f.split(':');
+      const v = bodyIn[f].value.trim();
+      body[n] = v === '' ? null : (type === 'int' ? Number(v) : v);
+    }
+    opts.headers = { 'Content-Type': 'application/json' };
+    opts.body = JSON.stringify(body);
+    shown += ' ' + opts.body;
+  }
+  log('> ' + shown);
+  try {
+    const res = await fetch(url, opts);
+    const text = await res.text();
+    let pretty = text;
+    try { pretty = JSON.stringify(JSON.parse(text), null, 1); } catch (e) { /* not JSON */ }
+    log('< ' + res.status + (pretty ? '\n' + pretty : ''));
+    const queues = a.m === 'POST' && (a.p === '/api/placements' || a.p.startsWith('/api/scripts/'));
+    if (queues) {                                            // fill the id inputs with the new job
+      try { const id = JSON.parse(text).id; if (id) idInputs.forEach(i => { i.value = id; }); } catch (e) { /* no id */ }
+    }
+  } catch (e) {
+    log('< ' + e);
+  }
+}
+
+const box = document.getElementById('actions');
+for (const a of actions) {
+  const row = document.createElement('div');
+  const btn = document.createElement('button');
+  btn.textContent = a.m + ' ' + a.p;
+  row.append(btn);
+
+  const pathIn = {};
+  for (const n of a.path || []) {
+    pathIn[n] = field(n);
+    if (n === 'id') idInputs.push(pathIn[n]);
+    row.append(' ', pathIn[n]);
+  }
+  const bodyIn = {};
+  for (const f of a.body || []) {
+    bodyIn[f] = field(f.split(':')[0]);
+    row.append(' ', bodyIn[f]);
+  }
+  // one request at a time per button: a second click while waiting would queue a duplicate
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try { await call(a, pathIn, bodyIn); } finally { btn.disabled = false; }
+  };
+  box.append(row);
+}
+</script>
+</body>
+</html>

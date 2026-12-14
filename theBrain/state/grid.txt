@@ -1,0 +1,2 @@
+# col,row,state,color   (RESERVED and LEAVING are saved as UNKNOWN)
+1,1,OCCUPIED,t

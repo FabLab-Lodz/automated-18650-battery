@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TheBrain - G-code</title>
+</head>
+<body>
+<p><b>/gcode</b> | <a href="/action">/action</a> | <a href="/scripts">/scripts</a></p>
+
+<div id="cmds"></div>
+
+<p><button onclick="document.getElementById('log').textContent = ''">clear log</button></p>
+<pre id="log"></pre>
+
+<script>
+// code, short description, optional number inputs (params), optional checkboxes (flags)
+const cmds = [
+  { code: 'G0',   info: 'travel move',                    params: ['X', 'Y'] },
+  { code: 'G1',   info: 'move at feed rate (mm/min)',     params: ['X', 'Y', 'F'] },
+  { code: 'G28',  info: 'home (none ticked = both axes)', flags: ['X', 'Y'] },
+  { code: 'G90',  info: 'absolute coordinates' },
+  { code: 'G91',  info: 'relative coordinates' },
+  { code: 'G92',  info: 'declare current position',       params: ['X', 'Y'] },
+  { code: 'G21',  info: 'millimetres (no effect)' },
+  { code: 'M3',   info: 'head down' },
+  { code: 'M5',   info: 'head up' },
+  { code: 'M10',  info: 'grip on' },
+  { code: 'M11',  info: 'grip off' },
+  { code: 'M17',  info: 'motors on' },
+  { code: 'M18',  info: 'motors off' },
+  { code: 'M84',  info: 'motors off (same as M18)' },
+  { code: 'M114', info: 'report position' },
+  { code: 'M115', info: 'firmware name' },
+  { code: 'M119', info: 'endstops, homed flags, head, grip' },
+  { code: '!',    info: 'abort the move in progress' }
+];
+
+const logEl = document.getElementById('log');
+const log = s => { logEl.textContent += s + '\n'; };
+
+async function send(line) {
+  const abort = line === '!';
+  log('> ' + line);
+  try {
+    const res = await fetch(abort ? '/api/gcode/abort' : '/api/gcode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: abort ? undefined : JSON.stringify({ line })
+    });
+    if (abort) { log('< HTTP ' + res.status); return; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { log('< HTTP ' + res.status + ' ' + (data.message || '')); return; }
+    data.lines.forEach(l => log('< ' + l));
+    if (data.ok) log('< ok');
+  } catch (e) {
+    log('< ' + e);
+  }
+}
+
+const box = document.getElementById('cmds');
+for (const c of cmds) {
+  const row = document.createElement('div');
+  const btn = document.createElement('button');
+  btn.textContent = c.code;
+  row.append(btn);
+
+  const params = [];
+  for (const p of c.params || []) {
+    const input = document.createElement('input');
+    input.type = 'number'; input.step = 'any'; input.placeholder = p; input.size = 6;
+    params.push([p, input]);
+    row.append(' ', input);
+  }
+  const flags = [];
+  for (const f of c.flags || []) {
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    label.append(' ', cb, f);
+    flags.push([f, cb]);
+    row.append(label);
+  }
+  row.append(' ' + c.info);
+
+  btn.onclick = () => {
+    let line = c.code;
+    for (const [p, input] of params) if (input.value !== '') line += ' ' + p + input.value;
+    for (const [f, cb] of flags) if (cb.checked) line += ' ' + f;
+    send(line);
+  };
+  box.append(row);
+}
+</script>
+</body>
+</html>

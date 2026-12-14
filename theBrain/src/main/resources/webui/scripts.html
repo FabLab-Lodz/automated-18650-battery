@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TheBrain - scripts</title>
+</head>
+<body>
+<p><a href="/gcode">/gcode</a> | <a href="/action">/action</a> | <b>/scripts</b></p>
+
+<div>
+  <button id="change">Change position</button>
+  start row <input id="c-sr" size="3">
+  start col <input id="c-sc" size="3">
+  end row <input id="c-er" size="3">
+  end col <input id="c-ec" size="3">
+</div>
+<div>
+  <button id="ret">Return to color</button>
+  start row <input id="r-sr" size="3">
+  start col <input id="r-sc" size="3">
+  color <select id="r-color"><option value="">(as remembered)</option></select>
+</div>
+
+<h3>Queue</h3>
+<div id="queue"></div>
+
+<h3>Log</h3>
+<p><button onclick="document.getElementById('log').textContent = ''">clear log</button></p>
+<pre id="log"></pre>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = s => { $('log').textContent += s + '\n'; };
+
+async function request(method, url, body) {
+  log('> ' + method + ' ' + url + (body ? ' ' + JSON.stringify(body) : ''));
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const text = await res.text();
+    let msg = text;
+    try { const j = JSON.parse(text); msg = j.message || JSON.stringify(j); } catch (e) { /* not JSON */ }
+    log('< ' + res.status + (msg ? ' ' + msg : ''));
+    refresh();
+  } catch (e) {
+    log('< ' + e);
+  }
+}
+
+// read a whole number from an input; null if empty or not a number
+function num(id) {
+  const v = $(id).value.trim();
+  return v === '' || isNaN(Number(v)) ? null : Number(v);
+}
+
+$('change').onclick = async () => {
+  const sr = num('c-sr'), sc = num('c-sc'), er = num('c-er'), ec = num('c-ec');
+  if ([sr, sc, er, ec].includes(null)) { log('! fill in start row, start col, end row, end col'); return; }
+  $('change').disabled = true;
+  try {
+    await request('POST', '/api/scripts/change-position', { fromCol: sc, fromRow: sr, toCol: ec, toRow: er });
+  } finally { $('change').disabled = false; }
+};
+
+$('ret').onclick = async () => {
+  const sr = num('r-sr'), sc = num('r-sc');
+  if (sr === null || sc === null) { log('! fill in start row and start col'); return; }
+  $('ret').disabled = true;
+  try {
+    await request('POST', '/api/scripts/return-to-color',
+                  { col: sc, row: sr, color: $('r-color').value || null });
+  } finally { $('ret').disabled = false; }
+};
+
+// the colors of the pickups
+fetch('/api/pickups').then(r => r.json()).then(list => {
+  for (const p of list) {
+    const o = document.createElement('option');
+    o.value = p.color; o.textContent = p.color + ' (' + p.name + ')';
+    $('r-color').append(o);
+  }
+}).catch(() => {});
+
+// the queue, refreshed every second
+let last = '';
+async function refresh() {
+  let jobs;
+  try { jobs = await (await fetch('/api/jobs')).json(); } catch (e) { return; }
+  const json = JSON.stringify(jobs);
+  if (json === last) return;
+  last = json;
+
+  const box = $('queue');
+  box.replaceChildren();
+  if (!jobs.length) { box.textContent = 'nothing queued yet'; return; }
+  for (const j of jobs.slice().reverse()) {
+    const row = document.createElement('div');
+    let text = j.id + '  ' + j.type + '  ' + j.description + '  ' + j.state;
+    if (j.state === 'QUEUED') text += ' (' + j.ahead + ' ahead)';
+    if (j.state === 'RUNNING') text += ': ' + j.phase;
+    if (j.message) text += '  - ' + j.message;
+    row.append(text);
+    if (j.state === 'QUEUED' || j.state === 'RUNNING') {
+      const cancel = document.createElement('button');
+      cancel.textContent = 'cancel';
+      cancel.onclick = () => request('DELETE', '/api/jobs/' + j.id);
+      row.append(' ', cancel);
+    }
+    box.append(row);
+  }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+openapi: 3.0.3
+info:
+  title: 18650 Battery Pack Layout API
+  version: 1.0.0
+  description: Calculates SxP cell balancing (mAh + IR) and renders a square-grid PNG layout.
+
+paths:
+  /api/v1/battery-pack/layout:
+    post:
+      summary: Generate balanced pack metrics and Base64 PNG diagram
+      operationId: generatePackLayoutJson
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackRequest'
+      responses:
+        '200':
+          description: Balanced pack configuration and PNG layout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackResponse'
+        '400':
+          description: Invalid request or insufficient healthy cells
+
+  /api/v1/battery-pack/layout/image:
+    post:
+      summary: Generate and return raw PNG image directly
+      operationId: generatePackLayoutPng
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackRequest'
+      responses:
+        '200':
+          description: Rendered PNG layout diagram
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+
+components:
+  schemas:
+    CellInput:
+      type: object
+      required: [id, capacityMah, internalResistanceMohm]
+      properties:
+        id:
+          type: integer
+          example: 1
+        capacityMah:
+          type: integer
+          example: 2550
+        internalResistanceMohm:
+          type: number
+          format: double
+          example: 28.4
+
+    PackRequest:
+      type: object
+      required: [seriesCount, parallelCount, cells]
+      properties:
+        seriesCount:
+          type: integer
+          minimum: 1
+          example: 10
+        parallelCount:
+          type: integer
+          minimum: 1
+          example: 4
+        gridPitchMm:
+          type: number
+          format: double
+          default: 20.0
+          example: 20.2
+        maxAllowedIrMohm:
+          type: number
+          format: double
+          default: 60.0
+          example: 55.0
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/CellInput'
+
+    SeriesGroupSummary:
+      type: object
+      properties:
+        groupNumber:
+          type: integer
+          example: 1
+        totalCapacityMah:
+          type: integer
+          example: 10180
+        equivalentResistanceMohm:
+          type: number
+          format: double
+          example: 7.12
+        cellIds:
+          type: array
+          items:
+            type: integer
+          example: [4, 19, 22, 37]
+
+    PackResponse:
+      type: object
+      properties:
+        configuration:
+          type: string
+          example: "10S4P"
+        widthMm:
+          type: number
+          format: double
+          example: 80.8
+        lengthMm:
+          type: number
+          format: double
+          example: 202.0
+        effectiveCapacityMah:
+          type: integer
+          description: Capacity of the weakest parallel group
+          example: 10150
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeriesGroupSummary'
+        layoutImageBase64:
+          type: string
+          description: Base64-encoded PNG image
